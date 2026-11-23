@@ -98,6 +98,8 @@ KEYWORDS = [
     "software upgrade", "node upgrade", "suspending", "resuming", "suspend", "resume",
     # Deposit/withdrawal
     "disable", "disabled", "suspend deposit", "suspend withdrawal", "completes integration", "maintenance", "wallet maintenance",
+    "handling of anomalous trading", "anomalous trading", "abnormal trading", "trading anomaly", "abnormal price", "market anomaly",
+    "price anomaly", "emergency maintenance", "urgent notice", "risk warning", "vulnerability",
     # Snapshot
     "snapshot", "airdrop snapshot",
     # Notice
