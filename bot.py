@@ -103,7 +103,8 @@ KEYWORDS = [
     # Snapshot
     "snapshot", "airdrop snapshot",
     # Notice
-    "notice of removal", "important notice", "investment warning", "stock split", "stock consolidation", "contract size",
+    "notice of removal", "important notice", "investment warning", "stock split", "stock consolidation", "contract size", "dividend settlement",
+    "dividend distribution", "dividend adjustment",
 ]
 
 # ─── UPBIT KEYWORDS (Korea + Inggris) ─────────────────────────────────────────
