@@ -104,7 +104,7 @@ KEYWORDS = [
     "snapshot", "airdrop snapshot",
     # Notice
     "notice of removal", "important notice", "investment warning", "stock split", "stock consolidation", "contract size", "dividend settlement",
-    "dividend distribution", "dividend adjustment",
+    "dividend distribution", "dividend adjustment", "stock token dividend",
 ]
 
 # ─── UPBIT KEYWORDS (Korea + Inggris) ─────────────────────────────────────────
@@ -865,7 +865,7 @@ if __name__ == "__main__":
     else:
         log.info("ℹ️ Baseline sudah pernah dijalankan sebelumnya, langsung mode normal.")
 
-    send_telegram("🤖 <b>Crypto CEX Alarm Bot aktif!</b> 🚀")
+    send_telegram("🤖 <b>Crypto CEX Alarm Bot has been updated!</b> 🚀")
 
     scheduler = BlockingScheduler(timezone="UTC")
     scheduler.add_job(check_all, "interval", minutes=CHECK_EVERY, max_instances=1, coalesce=True)
