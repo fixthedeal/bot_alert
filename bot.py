@@ -14,12 +14,16 @@ from bs4 import BeautifulSoup
 # ─── CONFIG ────────────────────────────────────────────────────────────────────
 BOT_TOKEN   = os.environ.get("BOT_TOKEN")
 CHANNEL_ID  = os.environ.get("CHANNEL_ID")
+CHANNEL_ID_STOCK = os.environ.get("CHANNEL_ID_STOCK")
 DEEPL_API_KEY = os.environ.get("DEEPL_API_KEY")
 CHECK_EVERY = 2
 DB_PATH     = os.environ.get("RAILWAY_VOLUME_MOUNT_PATH", ".") + "/seen.db"
 
 if not BOT_TOKEN or not CHANNEL_ID:
     raise ValueError("BOT_TOKEN dan CHANNEL_ID harus diisi di Railway Variables!")
+
+if not CHANNEL_ID_STOCK:
+    raise ValueError("CHANNEL_ID_STOCK harus diisi di Railway Variables!")
 
 DEEPL_API_URL = (
     "https://api-free.deepl.com/v2/translate"
@@ -82,7 +86,7 @@ KEYWORDS = [
     # Delisting
     "delist", "delisting", "will delist", "to delist",
     "removal", "remove trading pair", "trading pair removal", "end support", "temporarily paused", "st warning",
-    "cease trading", "suspend trading", "discontinue", "cease support", "temporarily closed", "monitoring tag", "st tag", "special treatment",
+    "cease trading", "suspend trading", "cease support", "temporarily closed", "monitoring tag", "st tag", "special treatment",
     # Migration & Contract
     "migration", "migrate", "token migration", "contract swap", "merge", "merger",
     "contract change", "contract address", "new contract", "token swap", "token merge",
@@ -103,7 +107,12 @@ KEYWORDS = [
     # Snapshot
     "snapshot", "airdrop snapshot",
     # Notice
-    "notice of removal", "important notice", "investment warning", "stock split", "stock consolidation", "contract size", "dividend settlement",
+    "notice of removal", "important notice", "investment warning",
+]
+
+# ─── STOCK KEYWORDS ─────────────────────────────────────────
+STOCK_KEYWORDS = [
+    "stock split", "stock consolidation", "contract size", "dividend settlement",
     "dividend distribution", "dividend adjustment", "stock token dividend",
 ]
 
@@ -341,6 +350,12 @@ def is_baseline_done():
     con.close()
     return row is not None and row[0] == "1"
 
+def set_baseline_done():
+    con = sqlite3.connect(DB_PATH)
+    con.execute("INSERT OR REPLACE INTO meta VALUES ('baseline_done', '1')")
+    con.commit()
+    con.close()
+
 def set_source_baselined(name):
     con = sqlite3.connect(DB_PATH)
     con.execute("INSERT OR REPLACE INTO meta VALUES (?, ?)", (f"baseline_{name}", "1"))
@@ -353,15 +368,12 @@ def is_source_baselined(name):
     con.close()
     return row is not None
 
-def set_source_baselined(name):
-    con = sqlite3.connect(DB_PATH)
-    con.execute("INSERT OR REPLACE INTO meta VALUES (?, '1')", (f"baseline_{name}", "1"))
-    con.commit()
-    con.close()
-
 # ─── KEYWORD CHECK ─────────────────────────────────────────────────────────────
+def is_stock(text):
+    return any(kw in text.lower() for kw in STOCK_KEYWORDS)
+
 def is_relevant(text):
-    return any(kw in text.lower() for kw in KEYWORDS)
+    return any(kw in text.lower() for kw in KEYWORDS) or is_stock(text)
 
 def normalize_uid(href: str) -> str:
     m = re.match(r'^(.*)-\d{8,}$', href.rstrip('/'))
@@ -371,9 +383,10 @@ def normalize_uid(href: str) -> str:
 def send_telegram(message, force=False):
     if not force and not is_baseline_done():
         return
+    target = CHANNEL_ID_STOCK if is_stock(message) else CHANNEL_ID
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
     payload = {
-        "chat_id": CHANNEL_ID,
+        "chat_id": target,
         "text": message,
         "parse_mode": "HTML",
         "disable_web_page_preview": True,
@@ -381,7 +394,7 @@ def send_telegram(message, force=False):
     try:
         r = requests.post(url, json=payload, timeout=10)
         r.raise_for_status()
-        log.info("✅ Pesan terkirim ke channel")
+        log.info(f"✅ Pesan terkirim ke channel ({'stock' if target == CHANNEL_ID_STOCK and target != CHANNEL_ID else 'utama'})")
     except Exception as e:
         log.error(f"❌ Gagal kirim ke Telegram: {e}")
 
