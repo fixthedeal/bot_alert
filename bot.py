@@ -92,8 +92,8 @@ KEYWORDS = [
     "contract change", "contract address", "new contract", "token swap", "token merge",
     "token rebranding", "rebrand", "transition", "discontinuation", "discontinue",
     # Ticker & Symbol
-    "ticker change", "ticker symbol", "symbol change", "lot size", "qty step", "size multiplier",
-    "rename", "rebranding", "tick size", "renaming", "step size", "minimum order quantity",
+    "ticker change", "ticker symbol", "symbol change",
+    "rename", "rebranding", "tick size", "renaming", "update the leverage and margin",
     # Network & Upgrade
     "network upgrade", "network support termination",
     "mainnet upgrade", "mainnet launch", "system upgrade",
@@ -112,8 +112,8 @@ KEYWORDS = [
 
 # ─── STOCK KEYWORDS ─────────────────────────────────────────
 STOCK_KEYWORDS = [
-    "stock split", "stock consolidation", "contract size", "dividend settlement",
-    "dividend distribution", "dividend adjustment", "stock token dividend",
+    "stock split", "stock consolidation", "contract size", "dividend settlement", "lot size", "qty step", "size multiplier",
+    "dividend distribution", "dividend adjustment", "stock token dividend", "step size", "minimum order quantity",
 ]
 
 # ─── UPBIT KEYWORDS (Korea + Inggris) ─────────────────────────────────────────
