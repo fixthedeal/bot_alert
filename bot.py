@@ -113,7 +113,7 @@ KEYWORDS = [
 # ─── STOCK KEYWORDS ─────────────────────────────────────────
 STOCK_KEYWORDS = [
     "stock split", "stock consolidation", "contract size", "dividend settlement", "lot size", "qty step", "size multiplier",
-    "dividend distribution", "dividend adjustment", "stock token dividend", "step size", "minimum order quantity",
+    "dividend distribution", "dividend adjustment", "stock token dividend", "step size", "minimum order quantity", "tokenized balance adjustment",
 ]
 
 # ─── UPBIT KEYWORDS (Korea + Inggris) ─────────────────────────────────────────
