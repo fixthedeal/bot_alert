@@ -992,8 +992,92 @@ def _shorten_title(title: str, cex: str, zh: bool = False) -> str:
             t = t[0].upper() + t[1:]
     return t or (title or "")
 
+_NON_TICKER_WORDS = {
+    "UTC", "GMT", "EST", "PST", "API", "REST", "SPV", "USD", "USDT", "USDC", "USD1",
+    "BEP20", "ERC20", "TRC20", "CEX", "DEX", "VIP", "NFT", "ETF", "APR", "APY",
+    "KYC", "AML", "FAQ", "URL", "HTTP", "HTTPS", "HTML", "JSON", "AM", "PM",
+    "OKX", "HTX", "MEXC", "UPBIT", "BITGET", "BINANCE", "KUCOIN", "BYBIT",
+    "KRAKEN", "GATE", "COINBASE", "BITFINEX", "POLONIEX",
+}
+
+_DATE_ISO_RE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
+_DATE_MON_RE = re.compile(
+    r"\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{1,2})\b",
+    re.IGNORECASE,
+)
+
+def _extract_date(text: str) -> str:
+    m = _DATE_ISO_RE.search(text)
+    if m:
+        return m.group(1)
+    m = _DATE_MON_RE.search(text)
+    if m:
+        return f"{m.group(1).capitalize()} {m.group(2)}"
+    return ""
+
+def _extract_tickers(text: str) -> list:
+    # Abaikan API/REST-heavy judul non-token
+    low = text.lower()
+    if "rest api" in low or "perpetual futures" in low or "margin system" in low:
+        return []
+
+    seen = set()
+    tickers = []
+
+    def add(tok: str):
+        if tok and tok not in _NON_TICKER_WORDS and tok not in seen:
+            seen.add(tok)
+            tickers.append(tok)
+
+    # 1) Pair seperti KAVA/USDT atau kontrak seperti SNXXUSDT
+    for m in re.finditer(r"\b([A-Z0-9]{2,12})/USDT\b", text):
+        add(m.group(1))
+    for m in re.finditer(r"\b([A-Z0-9]{2,12}USDT)\b", text):
+        if "/" not in text[max(0, m.start() - 1):m.end()]:
+            add(m.group(1))
+
+    # 2) Ticker dalam kurung seperti (WMTX), (ACE), (AHT), (TEL)
+    for m in re.finditer(r"\(([A-Z0-9]{2,10})\)", text):
+        add(m.group(1))
+
+    # 3) Ticker huruf kapital berdiri sendiri seperti GLMR, GNS, HEI, MOVR, ZKJ, BSC
+    if not tickers:
+        for m in re.finditer(r"\b([A-Z][A-Z0-9]{1,9})\b", text):
+            add(m.group(1))
+
+    return tickers
+
+def _extract_tag(text: str) -> str:
+    low = text.lower()
+    if "margin and loans" in low:
+        return "Margin & Loans"
+    if "suspend" in low and "margin" in low:
+        return "Suspend Margin"
+    if "resum" in low:
+        return "Resume"
+    if "closed" in low and "deposit" in low:
+        return "Close Deposit"
+    if "suspend" in low and ("deposit" in low or "withdrawal" in low):
+        return "Suspend D/W"
+    return ""
+
+def _summary_title(title: str, cex: str, zh: bool = False, en_title: str = "") -> str:
+    src = en_title or title or ""
+    tickers = _extract_tickers(src)
+    if tickers:
+        meta = []
+        tag = _extract_tag(src)
+        if tag:
+            meta.append(tag)
+        dt = _extract_date(src)
+        if dt:
+            meta.append(dt)
+        suffix = f" ({', '.join(meta)})" if meta else ""
+        return ", ".join(tickers) + suffix
+    return _shorten_title(title, cex, zh=zh)
+
 def _item_line(cex, title, link, zh=False, en_title=""):
-    short = _shorten_title(title, cex, zh=zh)
+    short = _summary_title(title, cex, zh=zh, en_title=en_title)
     text = html.escape(short)
     if SUMMARY_SHOW_CEX:
         text = f"[{html.escape(cex)}] {text}"
