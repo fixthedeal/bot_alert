@@ -1082,7 +1082,8 @@ def _item_line(cex, title, link, zh=False, en_title=""):
     if SUMMARY_SHOW_CEX:
         text = f"[{html.escape(cex)}] {text}"
     if link:
-        return f'• {text} <a href="{html.escape(link, quote=True)}">🔗</a>'
+        label = "链接" if zh else "Link"
+        return f'• {text} 🔗 <a href="{html.escape(link, quote=True)}">{label}</a>'
     return f"• {text}"
 
 def _pack(blocks, limit=TG_LIMIT):
