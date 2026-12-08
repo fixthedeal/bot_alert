@@ -1226,5 +1226,4 @@ if __name__ == "__main__":
         send_summary, CronTrigger(hour=18, minute=0, timezone=SUMMARY_TZ),
         args=["evening"], misfire_grace_time=900, coalesce=True, id="summary_evening",
     )
-    send_summary("evening")   # TEMPORARY: hapus setelah dites
     scheduler.start()
