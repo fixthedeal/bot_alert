@@ -10,6 +10,8 @@ import feedparser
 from datetime import datetime, timezone, timedelta
 from apscheduler.schedulers.blocking import BlockingScheduler
 from bs4 import BeautifulSoup
+from zoneinfo import ZoneInfo
+from apscheduler.triggers.cron import CronTrigger
 
 # ─── CONFIG ────────────────────────────────────────────────────────────────────
 BOT_TOKEN   = os.environ.get("BOT_TOKEN")
@@ -17,6 +19,7 @@ CHANNEL_ID  = os.environ.get("CHANNEL_ID")
 CHANNEL_ID_STOCK = os.environ.get("CHANNEL_ID_STOCK")
 DEEPL_API_KEY = os.environ.get("DEEPL_API_KEY")
 CHECK_EVERY = 2
+SUMMARY_TZ = os.environ.get("SUMMARY_TZ", "Asia/Jakarta")
 DB_PATH     = os.environ.get("RAILWAY_VOLUME_MOUNT_PATH", ".") + "/seen.db"
 
 if not BOT_TOKEN or not CHANNEL_ID:
@@ -115,6 +118,53 @@ STOCK_KEYWORDS = [
     "stock split", "stock consolidation", "contract size", "dividend settlement", "lot size", "qty step", "size multiplier",
     "dividend distribution", "dividend adjustment", "stock token dividend", "step size", "minimum order quantity", "tokenized balance adjustment",
 ]
+
+# ─── SUMMARY CATEGORIES ────────────────────────────────────────────────────────
+CATEGORIES = [
+    ("Stock Split / Dividend / Contract Size", "股票拆分 / 分红 / 合约规格调整", STOCK_KEYWORDS),
+    ("Delisting", "下架", [
+        "delist", "removal", "remove trading pair", "cease trading", "cease support",
+        "end support", "discontinu", "trading support termination", "상장폐지", "거래지원 종료",
+    ]),
+    ("Monitoring Tag / Investment Warning", "监控标签 / 投资警告", [
+        "monitoring tag", "st tag", "st warning", "special treatment",
+        "investment warning", "유의", "투자유의",
+    ]),
+    ("Rebranding / Ticker Change", "更名 / 代币符号变更", [
+        "rebrand", "rename", "renaming", "ticker change", "ticker symbol", "symbol change",
+    ]),
+    ("Contract Swap / Token Migration", "合约兑换 / 代币迁移", [
+        "migration", "migrate", "contract swap", "merge", "merger", "contract change",
+        "contract address", "new contract", "token swap", "transition",
+    ]),
+    ("Network Upgrade / Hard Fork", "网络升级 / 硬分叉", [
+        "network upgrade", "network support termination", "mainnet", "system upgrade",
+        "hard fork", "hardfork", "hard-fork", "upgrade", "chain upgrade", "protocol upgrade",
+        "software upgrade", "node upgrade",
+    ]),
+    ("Trading Parameter Update", "交易参数调整", [
+        "tick size", "update the leverage and margin",
+    ]),
+    ("Abnormal Trading / Risk Warning", "异常交易 / 风险提示", [
+        "anomalous trading", "abnormal trading", "trading anomaly", "abnormal price",
+        "market anomaly", "price anomaly", "risk warning", "vulnerability",
+        "emergency maintenance", "urgent notice",
+    ]),
+    ("Suspension / Resumption / Maintenance", "暂停 / 恢复 / 维护", [
+        "suspend", "suspension", "suspending", "resum", "disable", "maintenance",
+        "temporarily paused", "temporarily closed", "입출금 중단", "입출금 일시 중단",
+    ]),
+    ("Snapshot / Airdrop", "快照 / 空投", ["snapshot"]),
+]
+CATEGORY_ZH = {en: zh for en, zh, _ in CATEGORIES}
+CATEGORY_ZH["Other"] = "其他"
+
+def classify(text: str) -> str:
+    low = text.lower()
+    for en, _zh, kws in CATEGORIES:
+        if any(kw in low for kw in kws):
+            return en
+    return "Other"
 
 # ─── UPBIT KEYWORDS (Korea + Inggris) ─────────────────────────────────────────
 UPBIT_KEYWORDS = [
@@ -329,6 +379,15 @@ def init_db():
             value TEXT
         )
     """)
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS alerts (
+            id       INTEGER PRIMARY KEY AUTOINCREMENT,
+            sent_at  TEXT,
+            cex      TEXT,
+            title    TEXT,
+            category TEXT
+        )
+    """)
     con.commit()
     con.close()
 
@@ -368,6 +427,26 @@ def is_source_baselined(name):
     con.close()
     return row is not None
 
+def log_alert(cex: str, title: str):
+    con = sqlite3.connect(DB_PATH)
+    con.execute(
+        "INSERT INTO alerts (sent_at, cex, title, category) VALUES (?,?,?,?)",
+        (datetime.now(timezone.utc).isoformat(), cex, title, classify(title)),
+    )
+    con.commit()
+    con.close()
+
+def get_alert_counts(start_utc: datetime, end_utc: datetime):
+    con = sqlite3.connect(DB_PATH)
+    rows = con.execute(
+        "SELECT category, COUNT(*) FROM alerts "
+        "WHERE sent_at >= ? AND sent_at < ? "
+        "GROUP BY category ORDER BY COUNT(*) DESC",
+        (start_utc.isoformat(), end_utc.isoformat()),
+    ).fetchall()
+    con.close()
+    return rows
+
 # ─── KEYWORD CHECK ─────────────────────────────────────────────────────────────
 def is_stock(text):
     return any(kw in text.lower() for kw in STOCK_KEYWORDS)
@@ -380,10 +459,13 @@ def normalize_uid(href: str) -> str:
     return m.group(1) if m else href
 
 # ─── TELEGRAM SENDER ───────────────────────────────────────────────────────────
-def send_telegram(message, force=False):
+class AlertMessage(str):
+    meta = None
+
+def send_telegram(message, force=False, target=None):
     if not force and not is_baseline_done():
         return
-    target = CHANNEL_ID_STOCK if is_stock(message) else CHANNEL_ID
+    target = target or (CHANNEL_ID_STOCK if is_stock(message) else CHANNEL_ID)
     url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
     payload = {
         "chat_id": target,
@@ -395,12 +477,15 @@ def send_telegram(message, force=False):
         r = requests.post(url, json=payload, timeout=10)
         r.raise_for_status()
         log.info(f"✅ Pesan terkirim ke channel ({'stock' if target == CHANNEL_ID_STOCK and target != CHANNEL_ID else 'utama'})")
+        meta = getattr(message, "meta", None)
+        if meta:
+            log_alert(meta["cex"], meta["title"])
     except Exception as e:
         log.error(f"❌ Gagal kirim ke Telegram: {e}")
 
 def format_message(logo, cex, title, link):
     title_cn = translate_to_zh(title)
-    return (
+    msg = AlertMessage(
         f"{logo} <b>[{cex}]</b>\n"
         f"{title}\n"
         f"\n"
@@ -408,6 +493,8 @@ def format_message(logo, cex, title, link):
         f"{title_cn}\n"
         f"🔗 <a href='{link}'>Announcement</a>"
     )
+    msg.meta = {"cex": cex, "title": title}
+    return msg
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
@@ -838,6 +925,44 @@ def fetch_bitget_scrape(source):
     except Exception as e:
         log.error(f"❌ Error scrape Bitget: {e}")
 
+def _fmt_date(dt):
+    return f"{dt.strftime('%b')} {dt.day} {dt.year}"
+
+def _fmt_date_zh(dt):
+    return f"{dt.year}年{dt.month}月{dt.day}日"
+
+def send_summary(slot: str):
+    tz = ZoneInfo(SUMMARY_TZ)
+    now = datetime.now(tz)
+
+    if slot == "morning":      # 18:00 kemarin → 09:00 hari ini
+        end = now.replace(hour=9, minute=0, second=0, microsecond=0)
+        start = (end - timedelta(days=1)).replace(hour=18)
+    else:                      # 09:00 → 18:00 hari ini
+        end = now.replace(hour=18, minute=0, second=0, microsecond=0)
+        start = end.replace(hour=9)
+
+    rows = get_alert_counts(start.astimezone(timezone.utc), end.astimezone(timezone.utc))
+
+    if start.date() == end.date():
+        head_en = f"update {_fmt_date(start)} {start:%H:%M}-{end:%H:%M}"
+        head_zh = f"更新 {_fmt_date_zh(start)} {start:%H:%M}-{end:%H:%M}"
+    else:
+        head_en = f"update {_fmt_date(start)} {start:%H:%M} - {_fmt_date(end)} {end:%H:%M}"
+        head_zh = f"更新 {_fmt_date_zh(start)} {start:%H:%M} - {_fmt_date_zh(end)} {end:%H:%M}"
+
+    total = sum(n for _, n in rows)
+    if rows:
+        body_en = "\n".join(f"{n} {cat}" for cat, n in rows) + f"\n\nTotal: {total}"
+        body_zh = "\n".join(f"{n} {CATEGORY_ZH.get(cat, cat)}" for cat, n in rows) + f"\n\n总计: {total}"
+    else:
+        body_en = "No alerts in this period."
+        body_zh = "此时间段内无公告。"
+
+    text = f"📊 <b>{head_en}</b>\n{body_en}\n\n📊 <b>{head_zh}</b>\n{body_zh}"
+    log.info(f"📊 Kirim summary {slot}: {total} alert")
+    send_telegram(text, force=True, target=CHANNEL_ID)
+
 # ─── MAIN JOB ──────────────────────────────────────────────────────────────────
 def check_all():
     log.info("🔄 Mulai pengecekan semua CEX...")
@@ -882,4 +1007,12 @@ if __name__ == "__main__":
 
     scheduler = BlockingScheduler(timezone="UTC")
     scheduler.add_job(check_all, "interval", minutes=CHECK_EVERY, max_instances=1, coalesce=True)
+    scheduler.add_job(
+        send_summary, CronTrigger(hour=9, minute=0, timezone=SUMMARY_TZ),
+        args=["morning"], misfire_grace_time=900, coalesce=True, id="summary_morning",
+    )
+    scheduler.add_job(
+        send_summary, CronTrigger(hour=18, minute=0, timezone=SUMMARY_TZ),
+        args=["evening"], misfire_grace_time=900, coalesce=True, id="summary_evening",
+    )
     scheduler.start()
