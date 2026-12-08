@@ -121,47 +121,76 @@ STOCK_KEYWORDS = [
 ]
 
 # ─── SUMMARY CATEGORIES ────────────────────────────────────────────────────────
+SYSTEM_MAINTENANCE_KEYWORDS = [
+    "api upgrade", "website and api", "prop trading", "kraken funded",
+    "dual investment", "shark fin", "options products", "rest api",
+    "system upgrade and maintenance", "completion of system upgrade",
+]
+
 CATEGORIES = [
-    ("Stock Split / Dividend / Contract Size", "股票拆分 / 分红 / 合约规格调整", STOCK_KEYWORDS),
     ("Delisting", "下架", [
         "delist", "removal", "remove trading pair", "cease trading", "cease support",
         "end support", "discontinu", "trading support termination", "상장폐지", "거래지원 종료",
     ]),
     ("Monitoring Tag / Investment Warning", "监控标签 / 投资警告", [
         "monitoring tag", "st tag", "st warning", "special treatment",
-        "investment warning", "유의", "투자유의",
-    ]),
-    ("Rebranding / Ticker Change", "更名 / 代币符号变更", [
-        "rebrand", "rename", "renaming", "ticker change", "ticker symbol", "symbol change",
-    ]),
-    ("Contract Swap / Token Migration", "合约兑换 / 代币迁移", [
-        "migration", "migrate", "contract swap", "merge", "merger", "contract change",
-        "contract address", "new contract", "token swap", "transition",
-    ]),
-    ("Network Upgrade / Hard Fork", "网络升级 / 硬分叉", [
-        "network upgrade", "network support termination", "mainnet", "system upgrade",
-        "hard fork", "hardfork", "hard-fork", "upgrade", "chain upgrade", "protocol upgrade",
-        "software upgrade", "node upgrade",
-    ]),
-    ("Trading Parameter Update", "交易参数调整", [
-        "tick size", "update the leverage and margin",
+        "investment warning", "designation", "caution", "유의", "투자유의",
     ]),
     ("Abnormal Trading / Risk Warning", "异常交易 / 风险提示", [
         "anomalous trading", "abnormal trading", "trading anomaly", "abnormal price",
         "market anomaly", "price anomaly", "risk warning", "vulnerability",
         "emergency maintenance", "urgent notice",
     ]),
+    ("Contract Swap / Token Migration", "合约兑换 / 代币迁移", [
+        "migration", "migrate", "contract swap", "merge", "merger", "contract change",
+        "contract address", "new contract", "token swap", "transition",
+    ]),
+    ("Rebranding / Ticker Change", "更名 / 代币符号变更", [
+        "rebrand", "rename", "renaming", "ticker change", "ticker symbol", "symbol change",
+    ]),
+    ("Stock Split / Dividend / Contract Size", "股票拆分 / 分红 / 合约规格调整", STOCK_KEYWORDS),
+    ("Trading Parameter Update", "交易参数调整", [
+        "tick size", "update the leverage and margin",
+    ]),
     ("Suspension / Resumption / Maintenance", "暂停 / 恢复 / 维护", [
         "suspend", "suspension", "suspending", "resum", "disable", "maintenance",
         "temporarily paused", "temporarily closed", "입출금 중단", "입출금 일시 중단",
     ]),
+    ("Network Upgrade / Hard Fork", "网络升级 / 硬分叉", [
+        "network upgrade", "network support termination", "mainnet", "system upgrade",
+        "hard fork", "hardfork", "hard-fork", "upgrade", "chain upgrade", "protocol upgrade",
+        "software upgrade", "node upgrade",
+    ]),
     ("Snapshot / Airdrop", "快照 / 空投", ["snapshot"]),
 ]
+SYSTEM_CATEGORY = "System / Platform Maintenance"
 CATEGORY_ZH = {en: zh for en, zh, _ in CATEGORIES}
+CATEGORY_ZH[SYSTEM_CATEGORY] = "系统 / 平台维护"
 CATEGORY_ZH["Other"] = "其他"
+
+CATEGORY_EMOJI = {
+    "Delisting": "🚨",
+    "Monitoring Tag / Investment Warning": "⚠️",
+    "Abnormal Trading / Risk Warning": "🛡️",
+    "Contract Swap / Token Migration": "🔄",
+    "Rebranding / Ticker Change": "🏷️",
+    "Stock Split / Dividend / Contract Size": "📈",
+    "Trading Parameter Update": "📏",
+    "Suspension / Resumption / Maintenance": "⏸️",
+    "Network Upgrade / Hard Fork": "🔧",
+    "Snapshot / Airdrop": "📸",
+    SYSTEM_CATEGORY: "🛠️",
+    "Other": "📌",
+}
+
+CATEGORY_PRIORITY = {en: i for i, (en, _zh, _kws) in enumerate(CATEGORIES)}
+CATEGORY_PRIORITY[SYSTEM_CATEGORY] = len(CATEGORIES)
+CATEGORY_PRIORITY["Other"] = len(CATEGORIES) + 1
 
 def classify(text: str) -> str:
     low = text.lower()
+    if any(kw in low for kw in SYSTEM_MAINTENANCE_KEYWORDS):
+        return SYSTEM_CATEGORY
     for en, _zh, kws in CATEGORIES:
         if any(kw in low for kw in kws):
             return en
@@ -491,13 +520,14 @@ def send_telegram(message, force=False, target=None):
 
 def format_message(logo, cex, title, link):
     title_cn = translate_to_zh(title)
+    esc_cex = html.escape(cex)
     msg = AlertMessage(
-        f"{logo} <b>[{cex}]</b>\n"
-        f"{title}\n"
+        f"{logo} <b>[{esc_cex}]</b>\n"
+        f"{html.escape(title)}\n"
         f"\n"
-        f"[{cex}]\n"
-        f"{title_cn}\n"
-        f"🔗 <a href='{link}'>Announcement</a>"
+        f"[{esc_cex}]\n"
+        f"{html.escape(title_cn)}\n"
+        f'🔗 <a href="{html.escape(link, quote=True)}">Announcement</a>'
     )
     msg.meta = {"cex": cex, "title": title, "title_cn": title_cn, "link": link}
     return msg
@@ -937,22 +967,38 @@ def _fmt_date(dt):
 def _fmt_date_zh(dt):
     return f"{dt.year}年{dt.month}月{dt.day}日"
 
-SUMMARY_SHOW_CEX = "auto"
+SUMMARY_SHOW_CEX = True
 TG_LIMIT = 3500
 
-def _norm(s: str) -> str:
-    return re.sub(r"[^a-z0-9]", "", (s or "").lower())
+_BOILERPLATE_RE = re.compile(
+    r"^(?:announcement\s+(?:on|of)\s+|notice\s+(?:regarding|on)\s+|"
+    r"important\s+notice[:\s]+|scheduled\s+maintenance\s*[-–:]\s*)",
+    re.IGNORECASE,
+)
+
+def _shorten_title(title: str, cex: str, zh: bool = False) -> str:
+    t = (title or "").strip()
+    t = re.sub(rf"^\[{re.escape(cex)}\]\s*", "", t, flags=re.IGNORECASE)
+    if not zh:
+        cex_base = re.escape(cex.split("-")[0])
+        t = re.sub(
+            rf"^(?:{re.escape(cex)}|{cex_base})\s+(?:will\s+|to\s+|has\s+)?",
+            "",
+            t,
+            flags=re.IGNORECASE,
+        )
+        t = _BOILERPLATE_RE.sub("", t).strip()
+        if t:
+            t = t[0].upper() + t[1:]
+    return t or (title or "")
 
 def _item_line(cex, title, link, zh=False, en_title=""):
-    text = html.escape(title or "")
-    show = SUMMARY_SHOW_CEX is True or (
-        SUMMARY_SHOW_CEX == "auto" and _norm(cex) not in _norm(en_title or title)
-    )
-    if show:
+    short = _shorten_title(title, cex, zh=zh)
+    text = html.escape(short)
+    if SUMMARY_SHOW_CEX:
         text = f"[{html.escape(cex)}] {text}"
     if link:
-        label = "公告" if zh else "Announcement"
-        return f'• {text} 🔗 <a href="{html.escape(link, quote=True)}">{label}</a>'
+        return f'• {text} <a href="{html.escape(link, quote=True)}">🔗</a>'
     return f"• {text}"
 
 def _pack(blocks, limit=TG_LIMIT):
@@ -1014,16 +1060,26 @@ def send_summary(slot: str):
     groups = {}
     for cat, cex, title, title_cn, link in rows:
         groups.setdefault(cat, []).append((cex, title, title_cn, link))
-    ordered = sorted(groups.items(), key=lambda kv: len(kv[1]), reverse=True)
+    ordered = sorted(groups.items(), key=lambda kv: CATEGORY_PRIORITY.get(kv[0], 99))
 
     def build(head, total_label, zh):
-        blocks = [[f"📊 <b>{head}</b>\n{total_label}: {total}"]]
+        blocks = [[f"📊 <b>{head}</b> | {total_label}: {total}"]]
         for cat, items in ordered:
             name = CATEGORY_ZH.get(cat, cat) if zh else cat
-            lines = [f"<b>{len(items)} {html.escape(name)}</b>"]
-            for cex, title, title_cn, link in items:
-                shown = (title_cn or title) if zh else title
-                lines.append(_item_line(cex, shown, link, zh, title))
+            emoji = CATEGORY_EMOJI.get(cat, "•")
+            lines = [f"{emoji} <b>{len(items)} {html.escape(name)}</b>"]
+            if cat == SYSTEM_CATEGORY:
+                counts = {}
+                for cex, _title, _title_cn, _link in items:
+                    counts[cex] = counts.get(cex, 0) + 1
+                summary = ", ".join(
+                    f"{html.escape(c)} ({n})" for c, n in sorted(counts.items(), key=lambda x: -x[1])
+                )
+                lines.append(f"• {summary}")
+            else:
+                for cex, title, title_cn, link in items:
+                    shown = (title_cn or title) if zh else title
+                    lines.append(_item_line(cex, shown, link, zh, title))
             blocks.append(lines)
         return _pack(blocks)
 
