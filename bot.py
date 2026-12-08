@@ -7,6 +7,7 @@ import sqlite3
 import logging
 import requests
 import feedparser
+import html
 from datetime import datetime, timezone, timedelta
 from apscheduler.schedulers.blocking import BlockingScheduler
 from bs4 import BeautifulSoup
@@ -385,9 +386,15 @@ def init_db():
             sent_at  TEXT,
             cex      TEXT,
             title    TEXT,
-            category TEXT
+            category TEXT,
+            link     TEXT,
+            title_cn TEXT
         )
     """)
+    cols = {row[1] for row in con.execute("PRAGMA table_info(alerts)")}
+    for col in ("link", "title_cn"):
+        if col not in cols:
+            con.execute(f"ALTER TABLE alerts ADD COLUMN {col} TEXT")
     con.commit()
     con.close()
 
@@ -427,21 +434,20 @@ def is_source_baselined(name):
     con.close()
     return row is not None
 
-def log_alert(cex: str, title: str):
+def log_alert(cex: str, title: str, link: str = "", title_cn: str = ""):
     con = sqlite3.connect(DB_PATH)
     con.execute(
-        "INSERT INTO alerts (sent_at, cex, title, category) VALUES (?,?,?,?)",
-        (datetime.now(timezone.utc).isoformat(), cex, title, classify(title)),
+        "INSERT INTO alerts (sent_at, cex, title, category, link, title_cn) VALUES (?,?,?,?,?,?)",
+        (datetime.now(timezone.utc).isoformat(), cex, title, classify(title), link, title_cn),
     )
     con.commit()
     con.close()
 
-def get_alert_counts(start_utc: datetime, end_utc: datetime):
+def get_alerts(start_utc: datetime, end_utc: datetime):
     con = sqlite3.connect(DB_PATH)
     rows = con.execute(
-        "SELECT category, COUNT(*) FROM alerts "
-        "WHERE sent_at >= ? AND sent_at < ? "
-        "GROUP BY category ORDER BY COUNT(*) DESC",
+        "SELECT category, cex, title, title_cn, link FROM alerts "
+        "WHERE sent_at >= ? AND sent_at < ? ORDER BY sent_at",
         (start_utc.isoformat(), end_utc.isoformat()),
     ).fetchall()
     con.close()
@@ -479,7 +485,7 @@ def send_telegram(message, force=False, target=None):
         log.info(f"✅ Pesan terkirim ke channel ({'stock' if target == CHANNEL_ID_STOCK and target != CHANNEL_ID else 'utama'})")
         meta = getattr(message, "meta", None)
         if meta:
-            log_alert(meta["cex"], meta["title"])
+            log_alert(meta["cex"], meta["title"], meta["link"], meta["title_cn"])
     except Exception as e:
         log.error(f"❌ Gagal kirim ke Telegram: {e}")
 
@@ -493,7 +499,7 @@ def format_message(logo, cex, title, link):
         f"{title_cn}\n"
         f"🔗 <a href='{link}'>Announcement</a>"
     )
-    msg.meta = {"cex": cex, "title": title}
+    msg.meta = {"cex": cex, "title": title, "title_cn": title_cn, "link": link}
     return msg
 
 HEADERS = {
@@ -931,18 +937,63 @@ def _fmt_date(dt):
 def _fmt_date_zh(dt):
     return f"{dt.year}年{dt.month}月{dt.day}日"
 
+SUMMARY_SHOW_CEX = "auto"
+TG_LIMIT = 3500
+
+def _norm(s: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", (s or "").lower())
+
+def _item_line(cex, title, link, zh=False, en_title=""):
+    text = html.escape(title or "")
+    show = SUMMARY_SHOW_CEX is True or (
+        SUMMARY_SHOW_CEX == "auto" and _norm(cex) not in _norm(en_title or title)
+    )
+    if show:
+        text = f"[{html.escape(cex)}] {text}"
+    if link:
+        label = "公告" if zh else "Announcement"
+        return f'• {text} 🔗 <a href="{html.escape(link, quote=True)}">{label}</a>'
+    return f"• {text}"
+
+def _pack(blocks, limit=TG_LIMIT):
+    """Gabungkan blok kategori jadi beberapa pesan, masing-masing di bawah batas Telegram."""
+    messages, cur = [], ""
+    for block in blocks:
+        header, items = block[0], block[1:]
+        text = "\n".join(block)
+        if len(cur) + len(text) + 2 <= limit:
+            cur = f"{cur}\n\n{text}" if cur else text
+            continue
+        if cur:
+            messages.append(cur)
+            cur = ""
+        if len(text) <= limit:
+            cur = text
+            continue
+        # satu kategori terlalu panjang → pecah per baris, header diulang
+        part = header
+        for line in items:
+            if len(part) + len(line) + 1 > limit:
+                messages.append(part)
+                part = header
+            part += "\n" + line
+        cur = part
+    if cur:
+        messages.append(cur)
+    return messages
+
 def send_summary(slot: str):
     tz = ZoneInfo(SUMMARY_TZ)
     now = datetime.now(tz)
 
-    if slot == "morning":      # 18:00 kemarin → 09:00 hari ini
+    if slot == "morning":
         end = now.replace(hour=9, minute=0, second=0, microsecond=0)
         start = (end - timedelta(days=1)).replace(hour=18)
-    else:                      # 09:00 → 18:00 hari ini
+    else:
         end = now.replace(hour=18, minute=0, second=0, microsecond=0)
         start = end.replace(hour=9)
 
-    rows = get_alert_counts(start.astimezone(timezone.utc), end.astimezone(timezone.utc))
+    rows = get_alerts(start.astimezone(timezone.utc), end.astimezone(timezone.utc))
 
     if start.date() == end.date():
         head_en = f"update {_fmt_date(start)} {start:%H:%M}-{end:%H:%M}"
@@ -951,17 +1002,34 @@ def send_summary(slot: str):
         head_en = f"update {_fmt_date(start)} {start:%H:%M} - {_fmt_date(end)} {end:%H:%M}"
         head_zh = f"更新 {_fmt_date_zh(start)} {start:%H:%M} - {_fmt_date_zh(end)} {end:%H:%M}"
 
-    total = sum(n for _, n in rows)
-    if rows:
-        body_en = "\n".join(f"{n} {cat}" for cat, n in rows) + f"\n\nTotal: {total}"
-        body_zh = "\n".join(f"{n} {CATEGORY_ZH.get(cat, cat)}" for cat, n in rows) + f"\n\n总计: {total}"
-    else:
-        body_en = "No alerts in this period."
-        body_zh = "此时间段内无公告。"
-
-    text = f"📊 <b>{head_en}</b>\n{body_en}\n\n📊 <b>{head_zh}</b>\n{body_zh}"
+    total = len(rows)
     log.info(f"📊 Kirim summary {slot}: {total} alert")
-    send_telegram(text, force=True, target=CHANNEL_ID)
+
+    if not rows:
+        text = (f"📊 <b>{head_en}</b>\nNo alerts in this period.\n\n"
+                f"📊 <b>{head_zh}</b>\n此时间段内无公告。")
+        send_telegram(text, force=True, target=CHANNEL_ID)
+        return
+
+    groups = {}
+    for cat, cex, title, title_cn, link in rows:
+        groups.setdefault(cat, []).append((cex, title, title_cn, link))
+    ordered = sorted(groups.items(), key=lambda kv: len(kv[1]), reverse=True)
+
+    def build(head, total_label, zh):
+        blocks = [[f"📊 <b>{head}</b>\n{total_label}: {total}"]]
+        for cat, items in ordered:
+            name = CATEGORY_ZH.get(cat, cat) if zh else cat
+            lines = [f"<b>{len(items)} {html.escape(name)}</b>"]
+            for cex, title, title_cn, link in items:
+                shown = (title_cn or title) if zh else title
+                lines.append(_item_line(cex, shown, link, zh, title))
+            blocks.append(lines)
+        return _pack(blocks)
+
+    for msg in build(head_en, "Total", False) + build(head_zh, "总计", True):
+        send_telegram(msg, force=True, target=CHANNEL_ID)
+        time.sleep(1)
 
 # ─── MAIN JOB ──────────────────────────────────────────────────────────────────
 def check_all():
@@ -1015,4 +1083,5 @@ if __name__ == "__main__":
         send_summary, CronTrigger(hour=18, minute=0, timezone=SUMMARY_TZ),
         args=["evening"], misfire_grace_time=900, coalesce=True, id="summary_evening",
     )
+    send_summary("evening")   # TEMPORARY: hapus setelah dites
     scheduler.start()
