@@ -980,6 +980,7 @@ def _shorten_title(title: str, cex: str, zh: bool = False) -> str:
     t = (title or "").strip()
     t = re.sub(rf"^\[{re.escape(cex)}\]\s*", "", t, flags=re.IGNORECASE)
     if not zh:
+        t = _BOILERPLATE_RE.sub("", t).strip()
         cex_base = re.escape(cex.split("-")[0])
         t = re.sub(
             rf"^(?:{re.escape(cex)}|{cex_base})\s+(?:will\s+|to\s+|has\s+)?",
@@ -1051,13 +1052,13 @@ def _extract_tag(text: str) -> str:
     low = text.lower()
     if "margin and loans" in low:
         return "Margin & Loans"
-    if "suspend" in low and "margin" in low:
+    if ("suspend" in low or "suspension" in low) and "margin" in low:
         return "Suspend Margin"
     if "resum" in low:
         return "Resume"
     if "closed" in low and "deposit" in low:
         return "Close Deposit"
-    if "suspend" in low and ("deposit" in low or "withdrawal" in low):
+    if ("suspend" in low or "suspension" in low) and ("deposit" in low or "withdrawal" in low):
         return "Suspend D/W"
     return ""
 
@@ -1143,7 +1144,8 @@ def send_summary(slot: str):
         return
 
     groups = {}
-    for cat, cex, title, title_cn, link in rows:
+    for _cat, cex, title, title_cn, link in rows:
+        cat = classify(title)
         groups.setdefault(cat, []).append((cex, title, title_cn, link))
     ordered = sorted(groups.items(), key=lambda kv: CATEGORY_PRIORITY.get(kv[0], 99))
 
