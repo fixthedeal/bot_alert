@@ -116,8 +116,9 @@ KEYWORDS = [
 
 # ─── STOCK KEYWORDS ─────────────────────────────────────────
 STOCK_KEYWORDS = [
-    "stock split", "stock consolidation", "contract size", "dividend settlement", "lot size", "qty step", "size multiplier",
-    "dividend distribution", "dividend adjustment", "stock token dividend", "step size", "minimum order quantity", "tokenized balance adjustment",
+    "stock split", "stock consolidation", "contract size", "dividend settlement", "lot size", "qty step",
+    "dividend distribution", "dividend adjustment", "stock token dividend", "step size", "minimum order quantity",
+    "size multiplier", "tokenstocks dividends", "tokenized balance adjustment",
 ]
 
 # ─── SUMMARY CATEGORIES ────────────────────────────────────────────────────────
@@ -1214,7 +1215,7 @@ if __name__ == "__main__":
     else:
         log.info("ℹ️ Baseline sudah pernah dijalankan sebelumnya, langsung mode normal.")
 
-    send_telegram("🤖 <b>Crypto CEX Alarm Bot has been updated!</b> 🚀")
+    send_telegram("🤖 <b>CEX Alert Bot has been updated!</b> ✅")
 
     scheduler = BlockingScheduler(timezone="UTC")
     scheduler.add_job(check_all, "interval", minutes=CHECK_EVERY, max_instances=1, coalesce=True)
