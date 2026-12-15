@@ -118,7 +118,7 @@ KEYWORDS = [
 STOCK_KEYWORDS = [
     "stock split", "stock consolidation", "contract size", "dividend settlement", "lot size", "qty step",
     "dividend distribution", "dividend adjustment", "stock token dividend", "step size", "minimum order quantity",
-    "size multiplier", "tokenstocks dividends", "tokenized balance adjustment", "capital gains distribution",
+    "size multiplier", "tokenstocks dividends", "tokenized balance adjustment", "capital gains distribution", "special dividend",
 ]
 
 # ─── SUMMARY CATEGORIES ────────────────────────────────────────────────────────
